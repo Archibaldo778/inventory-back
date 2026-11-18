@@ -1,4 +1,4 @@
-import { listEventsNewestFirst } from '../utils/eventList.js';
+import { listEventsNewestFirst, listCalendarEvents } from '../utils/eventList.js';
 import { withoutCaptainReportPolicy, updateEventPreservingReportPolicy } from '../utils/eventReportPolicyGuard.js';
 import { Router } from 'express';
 import eventMenuCardsRouter from './eventMenuCards.js';
@@ -1451,21 +1451,15 @@ router.get('/', cacheWithGroup('5 minutes', CACHE_GROUP, {
       }
 
       const [items, undated, monthCountRows] = await Promise.all([
-        Event.find({ ...q, date: { $gte: from, $lte: to } })
-          .select('-documentHistory')
-          .sort({ date: 1, title: 1 })
-          .lean(),
-        Event.find({
+        listCalendarEvents(Event, { ...q, date: { $gte: from, $lte: to } }),
+        listCalendarEvents(Event, {
           ...q,
           $or: [
             { date: { $exists: false } },
             { date: null },
             { date: '' },
           ],
-        })
-          .select('-documentHistory')
-          .sort({ createdAt: -1 })
-          .lean(),
+        }, { undated: true }),
         Event.aggregate([
           { $match: { ...q, date: { $regex: /^\d{4}-\d{2}-\d{2}/ } } },
           { $group: { _id: { $substrBytes: ['$date', 0, 7] }, count: { $sum: 1 } } },

@@ -1,3 +1,4 @@
+import captainStaffBoardRoutes from './routes/captainStaffBoards.js';
 import catereaseInventoryRoutes from './routes/catereaseInventory.js';
 import { runInventorySync } from './utils/catereaseInventorySync.js';
 import { runBarDocumentRechecks } from './utils/barDocumentRecheck.js';
@@ -516,6 +517,7 @@ app.use('/api/access-roles', requireAuth, accessRoleRoutes);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/staff-portal', requireAuth, staffPortalRoutes);
+app.use('/api/captain-staff', requireAuth, captainStaffBoardRoutes);
 app.use('/api/brother-labels', brotherLabelRoutes);
 app.use('/api/public/products', publicProductRoutes);
 app.use('/api/products', requireAuth, requireProductWorkspaceAccess, requireProductMutationAccess, productRoutes);

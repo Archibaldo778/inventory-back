@@ -180,6 +180,13 @@ const applyUserPayload = async (user, body, { allowPassword = false } = {}) => {
     const rawPermissions = typeof user.permissions?.toObject === 'function' ? user.permissions.toObject() : user.permissions;
     user.permissions = { ...rawPermissions, inventoryRead: payload.permissions.inventoryRead };
   }
+  if (payload.permissions?.staffBoard !== undefined) {
+    if (typeof payload.permissions.staffBoard !== 'boolean') {
+      throw Object.assign(new Error('Staff Board permission must be on or off'), { statusCode: 400 });
+    }
+    const rawPermissions = typeof user.permissions?.toObject === 'function' ? user.permissions.toObject() : user.permissions;
+    user.permissions = { ...rawPermissions, staffBoard: payload.permissions.staffBoard };
+  }
 
   if (typeof payload.isActive !== 'undefined' || typeof payload.active !== 'undefined') {
     const nextIsActive = toBool(payload.isActive ?? payload.active);
@@ -247,6 +254,7 @@ const updateAndReturn = async (id, body, auth, { allowPassword = false } = {}) =
     || (body.jobTitle !== undefined && body.jobTitle !== (user.jobTitle || ''))
     || (resolveSeeProposals(body) !== undefined && resolveSeeProposals(body) !== (hasFullSalesAccess(user) || resolveSeeProposals(user) === true))
     || (resolveSeeBarFinancials(body) !== undefined && resolveSeeBarFinancials(body) !== (hasFullSalesAccess(user) || resolveSeeBarFinancials(user) === true))
+    || (body.permissions?.staffBoard !== undefined && body.permissions.staffBoard !== (user.permissions?.staffBoard === true))
     || (body.permissions?.inventoryRead !== undefined && body.permissions.inventoryRead !== (user.permissions?.inventoryRead === true));
   if (changesAccess && !canAssignUserAccess(auth)) return { status: 403, payload: { message: 'Your role cannot change user access' } };
   if (!canManageDepartmentUser(auth, user)) return { status: 403, payload: { message: 'You can manage only employees in your department' } };
@@ -287,7 +295,7 @@ const updateAndReturn = async (id, body, auth, { allowPassword = false } = {}) =
   }
 
   const accessSnapshot = () => ({ role: user.role, accessRoleId: user.accessRoleId || '', jobTitle: user.jobTitle || '', seeProposals: user.seeProposals, seeBarFinancials: user.seeBarFinancials,
-    inventoryRead: user.permissions?.inventoryRead });
+    inventoryRead: user.permissions?.inventoryRead, staffBoard: user.permissions?.staffBoard });
   const beforeAccess = accessSnapshot();
   await applyUserPayload(user, body, { allowPassword });
   const afterAccess = accessSnapshot();
@@ -412,6 +420,9 @@ router.post('/', async (req, res) => {
     if (body.permissions?.inventoryRead !== undefined && typeof body.permissions.inventoryRead !== 'boolean') {
       return res.status(400).json({ message: 'Inventory viewing permission must be on or off' });
     }
+    if (body.permissions?.staffBoard !== undefined && typeof body.permissions.staffBoard !== 'boolean') {
+      return res.status(400).json({ message: 'Staff Board permission must be on or off' });
+    }
     const user = await User.create({
       username,
       email,
@@ -423,7 +434,7 @@ router.post('/', async (req, res) => {
       seeBarFinancials: nextSeeBarFinancials,
       permissions: buildPermissionsPayload(body?.permissions, nextSeeProposals, nextSeeBarFinancials),
       accessAudit: [{ actorId: req.auth.userId, at: new Date(), before: null,
-        after: { role, accessRoleId: custom?._id || '', jobTitle: teamProfile.jobTitle || '', seeProposals: nextSeeProposals, seeBarFinancials: nextSeeBarFinancials, inventoryRead: body.permissions?.inventoryRead === true } }],
+        after: { role, accessRoleId: custom?._id || '', jobTitle: teamProfile.jobTitle || '', seeProposals: nextSeeProposals, seeBarFinancials: nextSeeBarFinancials, staffBoard: body.permissions?.staffBoard === true, inventoryRead: body.permissions?.inventoryRead === true } }],
       password: hash,
       isActive: typeof isActive === 'boolean' ? isActive : true,
     });

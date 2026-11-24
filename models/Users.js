@@ -43,6 +43,7 @@ const userSchema = new mongoose.Schema(
     seeBarFinancials: { type: Boolean, default: false },
     permissions: {
       inventoryRead: { type: Boolean, default: false },
+      staffBoard: { type: Boolean, default: false },
       seeProposals: { type: Boolean, default: false },
       seeBarFinancials: { type: Boolean, default: false },
     },

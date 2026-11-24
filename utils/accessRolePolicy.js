@@ -60,3 +60,14 @@ export const requestPermission = (auth, req) => {
   if (keys.some((key) => auth?.accessPermissions?.[key] === false)) return false;
   return keys.every((key) => auth?.accessPermissions?.[key] === true) ? true : undefined;
 };
+
+export const serializeAccessProfile = (auth) => ({
+  role: auth.role, roleKey: auth.roleKey, permissions: auth.accessPermissions,
+  accountPermissions: {
+    staffBoard: auth.permissions?.staffBoard === true,
+    inventoryRead: auth.permissions?.inventoryRead === true,
+  },
+  canManageRoles: auth.canManageRoles,
+  canTeachDocuments: auth.canTeachDocuments,
+  resources: ACCESS_RESOURCES,
+});

@@ -497,14 +497,9 @@ import { getCatereaseConfig } from './utils/catereaseApi.js';
 import accessRoleRoutes from './routes/accessRoles.js';
 import AccessRole from './models/AccessRole.js';
 import { BUILTIN_ROLES } from './utils/accessRoleCatalog.js';
-import { ACCESS_RESOURCES } from './utils/accessRolePolicy.js';
+import { serializeAccessProfile } from './utils/accessRolePolicy.js';
 
-app.get('/api/access-profile', requireAuth, (req, res) => res.json({
-  role: req.auth.role, roleKey: req.auth.roleKey, permissions: req.auth.accessPermissions,
-  canManageRoles: req.auth.canManageRoles,
-  canTeachDocuments: req.auth.canTeachDocuments,
-  resources: ACCESS_RESOURCES,
-}));
+app.get('/api/access-profile', requireAuth, (req, res) => res.json(serializeAccessProfile(req.auth)));
 app.get('/api/role-options', requireAuth, requireAdmin, async (_req, res, next) => {
   try {
     const saved = await AccessRole.find({}).select('_id name baseRole jobTitle').lean();

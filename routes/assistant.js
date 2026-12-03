@@ -1,3 +1,4 @@
+import { assistantSearchTerms, assistantSearchPattern, rankAssistantMatches, assistantInventoryResults } from '../utils/assistantSearch.js';
 import { Router } from 'express';
 import assistantDocumentRoutes from './assistantDocuments.js';
 import { canTeachDocumentAi } from '../utils/assistantDocumentAccess.js';
@@ -28,10 +29,6 @@ const messageRateLimit = createMemoryRateLimiter({
 });
 const clean = (value, max = 4000) => String(value ?? '').trim().slice(0, max);
 const regexEscape = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const INVENTORY_STOP_WORDS = new Set([
-  'this', 'that', 'with', 'have', 'from', 'your', 'event', 'please', 'look', 'check',
-  'этот', 'этого', 'ивент', 'сейчас', 'посмотри', 'проверь', 'добавь', 'нужно', 'который',
-]);
 const decorInventoryScope = {
   $or: [
     { inventoryType: 'decor' },
@@ -169,33 +166,33 @@ router.post('/messages', messageRateLimit, async (req, res) => {
       ? await EventReport.find({ eventId: activeEvent._id, status: 'submitted' })
         .select('reportType reporterName position answers submittedAt').sort({ submittedAt: -1 }).limit(12).lean()
       : [];
-    const recentUserContext = (thread?.messages || []).slice(-12)
-      .filter((entry) => entry?.role === 'user')
-      .map((entry) => clean(entry?.content, 1000))
-      .join(' ');
-    const inventorySearchText = `${recentUserContext} ${message}`.slice(-8000);
+    const addRequested = isExplicitDecorAddCommand(message);
+    const inventoryScope = addRequested ? decorInventoryScope : {};
+    const inventorySearchText = message;
+    const eventTerms = assistantSearchTerms(message);
+    const eventPattern = assistantSearchPattern(eventTerms);
+    const matchedEvents = eventPattern ? await Event.find({ $or: ['title', 'client', 'date'].map((field) => ({ [field]: { $regex: eventPattern, $options: 'i' } })) }).select('title date client managerId meta').lean() : [];
+    const eventCandidates = rankAssistantMatches(matchedEvents.filter((event) => managerMatches(event, req.auth)), eventTerms, ['title', 'client', 'date']).slice(0, 12).map((event) => eventContextFor(event, req.auth));
     const inventoryCodes = currentMessageInventoryCodes(message);
-    const searchTerms = [...new Set(inventorySearchText.toLowerCase().match(/[a-zа-яё0-9-]{4,}/gi) || [])]
-      .filter((term) => !INVENTORY_STOP_WORDS.has(term) && !/^occ\d+$/i.test(term))
-      .slice(-12);
+    const searchTerms = assistantSearchTerms(inventorySearchText).filter((term) => !/^occ\d+$/i.test(term));
     const translatedColors = [
       [/золот/i, 'gold'], [/черн/i, 'black'], [/бел/i, 'white'], [/серебр/i, 'silver'],
       [/красн/i, 'red'], [/син/i, 'blue'], [/зелен/i, 'green'], [/розов/i, 'pink'],
     ].filter(([pattern]) => pattern.test(inventorySearchText)).map(([, color]) => color);
     const inventoryNeedle = [...new Set([...searchTerms, ...translatedColors])].map(regexEscape).filter(Boolean);
-    const productFields = 'name inventoryCode quantity category material color description';
+    const productFields = 'name inventoryCode inventoryType quantity category material color description';
     const [exactInventory, fuzzyInventory] = await Promise.all([
       inventoryCodes.length ? Product.find({
-        $and: [decorInventoryScope, { inventoryCode: { $in: inventoryCodes } }],
+        $and: [inventoryScope, { inventoryCode: { $in: inventoryCodes } }],
       }).select(productFields).limit(12).lean() : [],
       inventoryNeedle.length ? Product.find({
-        $and: [decorInventoryScope, {
+        $and: [inventoryScope, {
           $or: ['name', 'inventoryCode', 'description', 'category', 'material', 'color']
             .map((field) => ({ [field]: { $regex: inventoryNeedle.join('|'), $options: 'i' } })),
         }],
-      }).select(productFields).limit(40).lean() : [],
+      }).select(productFields).lean() : [],
     ]);
-    const inventoryCandidates = [...new Map([...exactInventory, ...fuzzyInventory]
+    const inventoryCandidates = [...new Map([...exactInventory, ...rankAssistantMatches(fuzzyInventory, [...searchTerms, ...translatedColors], ['name', 'inventoryCode', 'category', 'material', 'color', 'description'])]
       .map((item) => [String(item._id), item])).values()].slice(0, 30);
     const answer = await askOccAssistant({
       user: req.auth,
@@ -203,6 +200,7 @@ router.post('/messages', messageRateLimit, async (req, res) => {
       history: thread?.messages || [],
       context: {
         path,
+        eventCandidates,
         event: eventContextFor(activeEvent, req.auth),
         reports: reports.map((report) => ({
           type: report.reportType, reporter: report.reporterName, position: report.position,
@@ -210,12 +208,11 @@ router.post('/messages', messageRateLimit, async (req, res) => {
         })),
         inventoryCandidates: inventoryCandidates.map((item) => ({
           name: clean(item.name, 200), inventoryCode: clean(item.inventoryCode, 80), available: item.quantity,
-          category: clean(item.category, 120), material: clean(item.material, 120),
+          inventoryType: item.inventoryType || 'decor', category: clean(item.category, 120), material: clean(item.material, 120),
           color: clean(item.color, 120), description: clean(item.description, 600),
         })),
       },
     });
-    const addRequested = isExplicitDecorAddCommand(message);
     const requestedQuantityText = message.replace(/\bOCC\s*0*\d+\b/gi, '');
     const requestedQuantityMatch = requestedQuantityText.match(/(?:\bqty\s*|\bquantity\s*|\bпо\s+)?(\d{1,3})\s*(?:pcs?|pieces?|шт(?:ук[аи]?)?)?\b/i);
     const requestedQuantity = Math.max(1, Math.min(999, Math.trunc(Number(requestedQuantityMatch?.[1]) || 1)));
@@ -244,6 +241,12 @@ router.post('/messages', messageRateLimit, async (req, res) => {
       uiAction = { ...uiAction, kind: 'preview_add_decor' };
     } else if (uiAction?.kind === 'filter_decor' && exactInventory[0]?.inventoryCode) {
       uiAction = { ...uiAction, query: clean(exactInventory[0].inventoryCode, 80).toUpperCase() };
+    }
+    if (!addRequested && (uiAction?.kind === 'filter_decor' || exactInventory.length)) {
+      const selected = requestedProduct || inventoryCandidates[0];
+      const similar = selected?.category ? await Product.find({ $and: [selected.inventoryType === 'disposable' ? { inventoryType: 'disposable' } : decorInventoryScope, { category: selected.category }] }).select(productFields).limit(30).lean() : [];
+      const results = assistantInventoryResults(selected, [...inventoryCandidates, ...similar].filter((item) => (item.inventoryType || 'decor') === (selected?.inventoryType || 'decor')));
+      uiAction = { kind: 'open_inventory', inventoryType: selected?.inventoryType || 'decor', codes: results.map((item) => clean(item.inventoryCode, 80)).filter(Boolean), query: clean(answer.uiAction?.query, 200) };
     }
     const issueDetected = answer.siteIssue.detected || likelySiteIssue(message);
     let issue = null;
@@ -274,6 +277,7 @@ router.post('/messages', messageRateLimit, async (req, res) => {
     return res.json({
       message: serializeMessage(saved.messages[saved.messages.length - 1]),
       uiAction,
+      eventMatches: eventCandidates.map((event) => ({ id: event.id, title: event.title, date: event.date })),
       issueRecorded: Boolean(issue),
     });
   } catch (error) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assistantSearchTerms, assistantSearchPattern, rankAssistantMatches, assistantInventoryResults } from '../utils/assistantSearch.js';
+import { assistantEventSearchTerms, assistantSearchTerms, assistantSearchPattern, rankAssistantMatches, assistantInventoryResults } from '../utils/assistantSearch.js';
 import router from '../routes/assistant.js';
 import Event from '../models/Event.js';
 import Product from '../models/Product.js';
@@ -22,9 +22,9 @@ test('exact product stays first including zero stock and similar items do not in
   assert.deepEqual(assistantInventoryResults(product, [similar, product, { _id: 'c', category: 'Vases' }]), [product, similar]);
 });
 test('message route supplies real event results to AI, excludes unauthorized events and returns working event links', async (t) => {
-  const own = { _id: '507f1f77bcf86cd799439001', title: 'Blackrock Frick', date: '2026-11-04', managerId: 'Sam Rivers' };
-  const other = { ...own, _id: '507f1f77bcf86cd799439002', title: 'Private Frick', managerId: 'Other Manager' };
-  t.mock.method(Event, 'find', (filter) => { assert.ok(filter.$or.some((clause) => clause.title?.$regex.includes('frick'))); return query([other, own]); });
+  const own = { _id: '507f1f77bcf86cd799439001', title: 'Soros Family Dinner', date: '2026-11-04', managerId: 'Sam Rivers' };
+  const other = { ...own, _id: '507f1f77bcf86cd799439002', title: 'Private Soros', managerId: 'Other Manager' };
+  t.mock.method(Event, 'find', (filter) => { assert.ok(filter.$or.some((clause) => clause.title?.$regex.includes('soros'))); return query([other, own]); });
   t.mock.method(Product, 'find', () => query([]));
   t.mock.method(AssistantThread, 'findOne', () => query({ messages: [] }));
   t.mock.method(AssistantThread, 'findOneAndUpdate', async (_filter, update) => ({ messages: update.$push.messages.$each }));
@@ -37,7 +37,7 @@ test('message route supplies real event results to AI, excludes unauthorized eve
   });
   const handler = router.stack.find((layer) => layer.route?.path === '/messages').route.stack.at(-1).handle;
   const res = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await handler({ body: { message: 'find Frick' }, auth: { userId: 'test', username: 'Sam Rivers', email: 'sam@example.test', role: 'manager' } }, res);
+  await handler({ body: { message: 'найди ивент соросов' }, auth: { userId: 'test', username: 'Sam Rivers', email: 'sam@example.test', role: 'manager' } }, res);
   assert.equal(res.statusCode, undefined);
   assert.deepEqual(res.body.eventMatches, [{ id: own._id, title: own.title, date: own.date }]);
 });
@@ -62,4 +62,20 @@ test('an OCC stock question opens the correct inventory with the exact zero-stoc
   await handler({ body: { message: 'сколько есть OCC0001?' }, auth: { userId: 'test', role: 'admin' } }, res);
   assert.equal(res.statusCode, undefined);
   assert.deepEqual(res.body.uiAction, { kind: 'open_inventory', inventoryType: 'disposable', codes: ['OCC0001', 'OCC0002'], query: '' });
+});
+
+
+test('Russian surname questions find English event titles, including inflected family names', () => {
+  const events = [{ title: 'Soros Family Dinner', date: '2026-12-04' }, { title: 'Soros Reception', date: '2026-11-01' }, { title: 'Unrelated Dinner', date: '2026-12-05' }];
+  for (const message of ['найди ивент соросов', 'покажи событие Сороса', 'найди Soros', 'найди сорос']) {
+    const terms = assistantEventSearchTerms(message);
+    const query = new RegExp(assistantSearchPattern(terms), 'i');
+    const databaseMatches = events.filter((event) => query.test(event.title));
+    assert.deepEqual(rankAssistantMatches(databaseMatches, terms, ['title']), events.slice(0, 2), message);
+  }
+  assert.ok(assistantEventSearchTerms('найди ивент романов').includes('romanov'), 'do not discard the real surname ending');
+  assert.ok(assistantEventSearchTerms('найди ивент лоро пиана').includes('loro'));
+  assert.ok(assistantEventSearchTerms('найди ивент лоро пиана').includes('piana'));
+  assert.deepEqual(assistantEventSearchTerms('find WSJ'), ['wsj']);
+  assert.deepEqual(assistantEventSearchTerms('найди ивент'), []);
 });

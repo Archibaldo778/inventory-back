@@ -1,4 +1,4 @@
-import { assistantSearchTerms, assistantSearchPattern, rankAssistantMatches, assistantInventoryResults } from '../utils/assistantSearch.js';
+import { assistantEventSearchTerms, assistantSearchTerms, assistantSearchPattern, rankAssistantMatches, assistantInventoryResults } from '../utils/assistantSearch.js';
 import { Router } from 'express';
 import assistantDocumentRoutes from './assistantDocuments.js';
 import { canTeachDocumentAi } from '../utils/assistantDocumentAccess.js';
@@ -169,7 +169,7 @@ router.post('/messages', messageRateLimit, async (req, res) => {
     const addRequested = isExplicitDecorAddCommand(message);
     const inventoryScope = addRequested ? decorInventoryScope : {};
     const inventorySearchText = message;
-    const eventTerms = assistantSearchTerms(message);
+    const eventTerms = assistantEventSearchTerms(message);
     const eventPattern = assistantSearchPattern(eventTerms);
     const matchedEvents = eventPattern ? await Event.find({ $or: ['title', 'client', 'date'].map((field) => ({ [field]: { $regex: eventPattern, $options: 'i' } })) }).select('title date client managerId meta').lean() : [];
     const eventCandidates = rankAssistantMatches(matchedEvents.filter((event) => managerMatches(event, req.auth)), eventTerms, ['title', 'client', 'date']).slice(0, 12).map((event) => eventContextFor(event, req.auth));

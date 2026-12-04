@@ -418,6 +418,7 @@ router.post('/', upload.single('image'), async (req, res) => {
       seasonWindow: normalizeSeasonWindow(readSeasonWindow(body)) ?? '',
       guestLimit: sanitizeStr(readGuestLimit(body)),
       hidden: parseBoolean(readHidden(body)) ?? false,
+      customDish: parseBoolean(body.customDish) ?? false,
       wrongPicture: parseBoolean(readWrongPicture(body)) ?? false,
       needReview: parseBoolean(readNeedReview(body)) ?? false,
     };
@@ -551,6 +552,8 @@ router.patch('/:id', upload.single('image'), async (req, res) => {
     ) {
       updates.guestLimit = sanitizeStr(readGuestLimit(body));
     }
+
+    if (body.customDish !== undefined) updates.customDish = parseBoolean(body.customDish) ?? false;
 
     if (body.removeImage !== undefined && parseBoolean(body.removeImage)) {
       updates.image = null;
